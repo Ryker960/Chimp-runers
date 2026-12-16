@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Gorilla Tag Locomotion – Minimal WebXR</title>
+  <style>
+    body { margin: 0; overflow: hidden; font-family: sans-serif; }
+    #info {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      color: white;
+      background: rgba(0,0,0,0.5);
+      padding: 8px 16px;
+      border-radius: 20px;
+      pointer-events: none;
+      z-index: 100;
+    }
+  </style>
+</head>
+<body>
+  <div id="info">🦍 Gorilla Tag Locomotion – Push hands off surfaces!</div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.128.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.128.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { VRButton } from 'three/addons/webxr/VRButton.js';
+
+    // --- Configuration ---
+    const CONFIG = {
+      bodyRadius: 0.35,
+      handRadius: 0.08,
+      pushMultiplier: 1.8,
+      airDrag: 0.98,
+      gravity: -12.0,
+      maxVelocity: 15.0
+    };
+
+    // --- Scene Setup ---
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xaaccff); // sky blue
+
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.01, 100);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.xr.enabled = true;
+    document.body.appendChild(renderer.domElement);
+
+    // --- Lighting ---
+    scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.0);
+    dirLight.position.set(3, 10, 5);
+    scene.add(dirLight);
+
+    // --- Collidable Meshes Array ---
+    const collidableMeshes = [];
+
+    // --- Basic Flat Grid Floor ---
+    const floorGeo = new THREE.PlaneGeometry(30, 30);
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0x5a8f4a, roughness: 0.9 });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+    collidableMeshes.push(floor);
+
+    // Optional: add a grid helper for visual reference (not collidable)
+    const gridHelper = new THREE.GridHelper(30, 20, 0x88aa88, 0x445544);
+    gridHelper.position.y = 0.01;
+    scene.add(gridHelper);
+
+    // --- Player Rig & Body Collider ---
+    const playerRig = new THREE.Group();
+    playerRig.position.set(0, 0, 3); // start on ground
+    scene.add(playerRig);
+
+    // Invisible body collider (sphere) – used for gravity collision with surfaces
+    const bodyCollider = new THREE.Mesh(
+      new THREE.SphereGeometry(CONFIG.bodyRadius, 8, 6),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    playerRig.add(bodyCollider);
+
+    // Velocity vector (world space)
+    const velocity = new THREE.Vector3(0, 0, 0);
+
+    // --- WebXR Controllers & Hand Spheres ---
+    const controller0 = renderer.xr.getController(0);
+    const controller1 = renderer.xr.getController(1);
+    playerRig.add(controller0);
+    playerRig.add(controller1);
+
+    // Visible hand spheres (radius = 0.08m)
+    const handMat = new THREE.MeshStandardMaterial({ color: 0x44aaff, emissive: 0x113355, roughness: 0.3 });
+    const hand0 = new THREE.Mesh(new THREE.SphereGeometry(CONFIG.handRadius, 8, 6), handMat);
+    const hand1 = new THREE.Mesh(new THREE.SphereGeometry(CONFIG.handRadius, 8, 6), handMat);
+    hand0.castShadow = true;
+    hand1.castShadow = true;
+    controller0.add(hand0);
+    controller1.add(hand1);
+
+    // Hand state tracking: previous world position, current world position, contact status
+    const handStates = [
+      { controller: controller0, mesh: hand0, prevPos: new THREE.Vector3(), worldPos: new THREE.Vector3(), contact: false },
+      { controller: controller1, mesh: hand1, prevPos: new THREE.Vector3(), worldPos: new THREE.Vector3(), contact: false }
+    ];
+
+    // Initialize previous positions
+    handStates.forEach(hs => {
+      hs.controller.getWorldPosition(hs.worldPos);
+      hs.prevPos.copy(hs.worldPos);
+    });
+
+    // --- Collision Detection Helpers ---
+
+    /**
+     * Check if a sphere at worldPos with given radius collides with any mesh in collidableMeshes.
+     * Returns an object with collision info: { collided, normal, penetration, surfacePoint } or null.
+     * Only handles simple AABB-based collision for boxes and planes. For this minimal demo,
+     * we treat the floor plane as a special case (y=0 boundary) and any other collidable mesh
+     * as an axis-aligned bounding box (AABB) using its geometry bounding box.
+     */
+    function checkSphereCollisions(sphereWorldPos, radius) {
+      let bestCollision = null;
+
+      // --- Ground plane collision (y = 0) ---
+      if (sphereWorldPos.y - radius < 0) {
+        const penetration = radius - sphereWorldPos.y;
+        bestCollision = {
+          collided: true,
+          normal: new THREE.Vector3(0, 1, 0),
+          penetration: penetration,
+          surfacePoint: new THREE.Vector3(sphereWorldPos.x, 0, sphereWorldPos.z)
+        };
+      }
+
+      // --- Collision with other collidable meshes (treated as AABBs) ---
+      for (const mesh of collidableMeshes) {
+        // Skip the floor plane since we handle it above
+        if (mesh === floor) continue;
+
+        // Compute world-space AABB from mesh geometry
+        mesh.geometry.computeBoundingBox();
+        const bbox = mesh.geometry.boundingBox.clone();
+        bbox.applyMatrix4(mesh.matrixWorld);
+
+        // Closest point on AABB to sphere center
+        const closest = new THREE.Vector3(
+          Math.max(bbox.min.x, Math.min(bbox.max.x, sphereWorldPos.x)),
+          Math.max(bbox.min.y, Math.min(bbox.max.y, sphereWorldPos.y)),
+          Math.max(bbox.min.z, Math.min(bbox.max.z, sphereWorldPos.z))
+        );
+
+        const diff = sphereWorldPos.clone().sub(closest);
+        const dist = diff.length();
+
+        if (dist < radius) {
+          let normal;
+          if (dist > 0.0001) {
+            normal = diff.clone().normalize();
+          } else {
+            // Sphere center inside AABB: push out along the smallest axis
+            const dx = Math.min(sphereWorldPos.x - bbox.min.x, bbox.max.x - sphereWorldPos.x);
+            const dy = Math.min(sphereWorldPos.y - bbox.min.y, bbox.max.y - sphereWorldPos.y);
+            const dz = Math.min(sphereWorldPos.z - bbox.min.z, bbox.max.z - sphereWorldPos.z);
+            if (dx <= dy && dx <= dz) normal = new THREE.Vector3(sphereWorldPos.x < (bbox.min.x + bbox.max.x) / 2 ? -1 : 1, 0, 0);
+            else if (dy <= dz) normal = new THREE.Vector3(0, sphereWorldPos.y < (bbox.min.y + bbox.max.y) / 2 ? -1 : 1, 0);
+            else normal = new THREE.Vector3(0, 0, sphereWorldPos.z < (bbox.min.z + bbox.max.z) / 2 ? -1 : 1);
+          }
+
+          const penetration = radius - dist;
+          if (!bestCollision || penetration > bestCollision.penetration) {
+            bestCollision = {
+              collided: true,
+              normal: normal,
+              penetration: penetration,
+              surfacePoint: closest.clone()
+            };
+          }
+        }
+      }
+
+      return bestCollision;
+    }
+
+    // --- Physics Update ---
+    let clock = new THREE.Clock();
+
+    function updatePhysics(deltaTime) {
+      // Only run physics when in VR session
+      if (!renderer.xr.isPresenting) {
+        // For desktop preview, just keep camera near player
+        camera.position.copy(playerRig.position).add(new THREE.Vector3(0, 1.6, 0));
+        return;
+      }
+
+      const dt = Math.min(deltaTime, 0.05); // clamp for stability
+
+      // --- 1. Hand Collision & Locomotion ---
+      for (const hs of handStates) {
+        // Get current world position of hand sphere
+        hs.controller.getWorldPosition(hs.worldPos);
+
+        // Check collision for hand sphere
+        const collision = checkSphereCollisions(hs.worldPos, CONFIG.handRadius);
+
+        if (collision) {
+          hs.contact = true;
+
+          // --- Prevent hand from visually clipping through surfaces ---
+          // Apply a small visual offset to the hand mesh to push it out of the surface.
+          // This is purely visual; the tracked controller pose is not modified.
+          const invQuat = new THREE.Quaternion();
+          hs.controller.getWorldQuaternion(invQuat);
+          invQuat.invert();
+          const localOffset = collision.normal.clone()
+            .multiplyScalar(collision.penetration * 0.9)
+            .applyQuaternion(invQuat);
+          // Clamp offset length
+          const offsetLen = localOffset.length();
+          if (offsetLen > CONFIG.handRadius) {
+            localOffset.multiplyScalar(CONFIG.handRadius / offsetLen);
+          }
+          hs.mesh.position.copy(localOffset);
+
+          // --- Gorilla Tag Locomotion: compute hand movement delta ---
+          // Only apply if we have a valid previous position (avoid first-frame jump)
+          if (hs.prevPos.lengthSq() > 0) {
+            const handDelta = hs.worldPos.clone().sub(hs.prevPos);
+            const handVelocity = handDelta.clone().divideScalar(dt);
+
+            // Apply opposite velocity to the playerRig, scaled by pushMultiplier
+            const pushVelocity = handVelocity.clone().multiplyScalar(-CONFIG.pushMultiplier);
+            velocity.add(pushVelocity);
+          }
+        } else {
+          hs.contact = false;
+          // Reset hand mesh position (no offset)
+          hs.mesh.position.set(0, 0, 0);
+        }
+
+        // Store current world position for next frame
+        hs.prevPos.copy(hs.worldPos);
+      }
+
+      // --- 2. Gravity and Air Drag ---
+      velocity.y += CONFIG.gravity * dt;
+      velocity.multiplyScalar(CONFIG.airDrag);
+
+      // Clamp velocity to max
+      const speed = velocity.length();
+      if (speed > CONFIG.maxVelocity) {
+        velocity.multiplyScalar(CONFIG.maxVelocity / speed);
+      }
+
+      // --- 3. Body Collision & Movement ---
+      // Candidate next position (feet position)
+      const nextPos = playerRig.position.clone().add(velocity.clone().multiplyScalar(dt));
+
+      // Body sphere center is at feet position + (0, bodyRadius, 0)
+      const bodyCenter = new THREE.Vector3(nextPos.x, nextPos.y + CONFIG.bodyRadius, nextPos.z);
+
+      // Check body collisions
+      const bodyCollision = checkSphereCollisions(bodyCenter, CONFIG.bodyRadius);
+
+      if (bodyCollision) {
+        // Resolve collision by pushing body out along normal
+        const penetration = bodyCollision.penetration;
+        const normal = bodyCollision.normal;
+        bodyCenter.add(normal.clone().multiplyScalar(penetration));
+
+        // Update nextPos (feet position) from corrected body center
+        nextPos.copy(bodyCenter).sub(new THREE.Vector3(0, CONFIG.bodyRadius, 0));
+
+        // Remove velocity component along normal (inelastic collision)
+        const velDotNormal = velocity.dot(normal);
+        if (velDotNormal < 0) {
+          velocity.add(normal.clone().multiplyScalar(-velDotNormal));
+        }
+      }
+
+      // Ensure player doesn't fall through ground (y < 0)
+      if (nextPos.y < 0) {
+        nextPos.y = 0;
+        if (velocity.y < 0) velocity.y = 0;
+      }
+
+      // Update playerRig position
+      playerRig.position.copy(nextPos);
+    }
+
+    // --- Animation Loop ---
+    function animate() {
+      const deltaTime = clock.getDelta();
+      updatePhysics(deltaTime);
+      renderer.render(scene, camera);
+    }
+
+    renderer.setAnimationLoop(animate);
+
+    // --- VR Button ---
+    const vrButton = VRButton.createButton(renderer);
+    document.body.appendChild(vrButton);
+
+    // --- Window Resize ---
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Desktop fallback camera position
+    camera.position.set(0, 1.6, 6);
+    camera.lookAt(0, 1.5, 0);
+
+    console.log('Minimal Gorilla Tag locomotion ready. Push hands off surfaces to move!');
+  </script>
+</body>
+</html>
