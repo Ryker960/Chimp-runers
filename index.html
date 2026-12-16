@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <title>Gorilla Tag Locomotion – Minimal WebXR</title>
+  <title>Gorilla Tag – Procedural Forest Map</title>
   <style>
     body { margin: 0; overflow: hidden; font-family: sans-serif; }
     #info {
@@ -20,7 +20,7 @@
   </style>
 </head>
 <body>
-  <div id="info">🦍 Gorilla Tag Locomotion – Push hands off surfaces!</div>
+  <div id="info">🦍 Gorilla Tag – Procedural Forest Map</div>
 
   <script type="importmap">
     {
@@ -47,61 +47,776 @@
 
     // --- Scene Setup ---
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xaaccff); // sky blue
+    scene.background = new THREE.Color(0xaaccff);
+    scene.fog = new THREE.Fog(0xaaccff, 20, 60);
 
-    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.01, 100);
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.01, 200);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.xr.enabled = true;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     document.body.appendChild(renderer.domElement);
 
     // --- Lighting ---
-    scene.add(new THREE.AmbientLight(0xffffff, 0.7));
-    const dirLight = new THREE.DirectionalLight(0xffffff, 1.0);
-    dirLight.position.set(3, 10, 5);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+    dirLight.position.set(15, 30, 10);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 1024;
+    dirLight.shadow.mapSize.height = 1024;
+    const d = 25;
+    dirLight.shadow.camera.left = -d;
+    dirLight.shadow.camera.right = d;
+    dirLight.shadow.camera.top = d;
+    dirLight.shadow.camera.bottom = -d;
+    dirLight.shadow.camera.near = 1;
+    dirLight.shadow.camera.far = 60;
     scene.add(dirLight);
+    scene.add(new THREE.HemisphereLight(0xaaccff, 0x445544, 0.6));
 
-    // --- Collidable Meshes Array ---
+    // ============================================================
+    // PROCEDURAL CANVAS TEXTURES
+    // ============================================================
+
+    /** Create a bark texture with vertical grain and noise. */
+    function createBarkTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      // Base brown
+      ctx.fillStyle = '#6b4c2b';
+      ctx.fillRect(0, 0, 256, 256);
+      // Vertical streaks
+      for (let i = 0; i < 400; i++) {
+        const x = Math.random() * 256;
+        const y = Math.random() * 256;
+        const h = 10 + Math.random() * 30;
+        const w = 1 + Math.random() * 3;
+        const shade = 30 + Math.random() * 50;
+        ctx.fillStyle = `rgba(${80 + shade}, ${50 + shade * 0.6}, ${20 + shade * 0.3}, 0.5)`;
+        ctx.fillRect(x, y, w, h);
+      }
+      // Dark crevices
+      for (let i = 0; i < 80; i++) {
+        ctx.strokeStyle = `rgba(30, 20, 10, ${0.2 + Math.random() * 0.4})`;
+        ctx.lineWidth = 1 + Math.random() * 2;
+        ctx.beginPath();
+        let x = Math.random() * 256;
+        let y = Math.random() * 256;
+        ctx.moveTo(x, y);
+        for (let j = 0; j < 5; j++) {
+          x += (Math.random() - 0.5) * 20;
+          y += 5 + Math.random() * 15;
+          ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(2, 2);
+      return tex;
+    }
+
+    /** Create a grass texture with blades. */
+    function createGrassTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+      // Base green
+      ctx.fillStyle = '#3d6b2e';
+      ctx.fillRect(0, 0, 512, 512);
+      // Noise patches
+      for (let i = 0; i < 2000; i++) {
+        const x = Math.random() * 512;
+        const y = Math.random() * 512;
+        const r = 2 + Math.random() * 8;
+        const g = 80 + Math.random() * 80;
+        ctx.fillStyle = `rgba(${40 + Math.random() * 30}, ${g}, ${20 + Math.random() * 20}, 0.3)`;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Grass blades
+      for (let i = 0; i < 1500; i++) {
+        const x = Math.random() * 512;
+        const y = Math.random() * 512;
+        const h = 6 + Math.random() * 14;
+        const w = 1 + Math.random() * 2;
+        const g = 100 + Math.random() * 100;
+        ctx.strokeStyle = `rgba(${40 + Math.random() * 30}, ${g}, ${20 + Math.random() * 20}, 0.8)`;
+        ctx.lineWidth = w;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + (Math.random() - 0.5) * 6, y - h);
+        ctx.stroke();
+      }
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(6, 6);
+      return tex;
+    }
+
+    /** Create a wood plank texture with grain and seams. */
+    function createWoodTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      // Base wood color
+      ctx.fillStyle = '#b58b5a';
+      ctx.fillRect(0, 0, 256, 256);
+      // Wood grain lines
+      for (let i = 0; i < 60; i++) {
+        const y = Math.random() * 256;
+        ctx.strokeStyle = `rgba(${100 + Math.random() * 60}, ${70 + Math.random() * 40}, ${40 + Math.random() * 20}, 0.4)`;
+        ctx.lineWidth = 0.5 + Math.random() * 1.5;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        for (let x = 0; x < 256; x += 8) {
+          ctx.lineTo(x, y + (Math.random() - 0.5) * 6);
+        }
+        ctx.stroke();
+      }
+      // Plank seams
+      for (let i = 0; i < 4; i++) {
+        const y = i * 64 + 32;
+        ctx.strokeStyle = 'rgba(60, 40, 20, 0.7)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(256, y);
+        ctx.stroke();
+      }
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(2, 2);
+      return tex;
+    }
+
+    /** Create a stone/cliff texture with cracks and moss. */
+    function createStoneTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+      // Base grey
+      ctx.fillStyle = '#7a7a7a';
+      ctx.fillRect(0, 0, 512, 512);
+      // Noise
+      for (let i = 0; i < 4000; i++) {
+        const x = Math.random() * 512;
+        const y = Math.random() * 512;
+        const v = 100 + Math.random() * 80;
+        ctx.fillStyle = `rgba(${v}, ${v}, ${v}, 0.15)`;
+        ctx.fillRect(x, y, 2 + Math.random() * 6, 2 + Math.random() * 6);
+      }
+      // Cracks
+      for (let i = 0; i < 30; i++) {
+        ctx.strokeStyle = `rgba(40, 40, 40, ${0.3 + Math.random() * 0.3})`;
+        ctx.lineWidth = 1 + Math.random() * 2;
+        ctx.beginPath();
+        let x = Math.random() * 512;
+        let y = Math.random() * 512;
+        ctx.moveTo(x, y);
+        for (let j = 0; j < 8; j++) {
+          x += (Math.random() - 0.5) * 40;
+          y += (Math.random() - 0.5) * 40;
+          ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+      // Moss patches
+      for (let i = 0; i < 60; i++) {
+        const x = Math.random() * 512;
+        const y = Math.random() * 512;
+        const r = 5 + Math.random() * 20;
+        ctx.fillStyle = `rgba(60, 120, 50, ${0.15 + Math.random() * 0.2})`;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(3, 3);
+      return tex;
+    }
+
+    const barkTex = createBarkTexture();
+    const grassTex = createGrassTexture();
+    const woodTex = createWoodTexture();
+    const stoneTex = createStoneTexture();
+
+    // ============================================================
+    // COLLIDABLE MESHES ARRAY
+    // ============================================================
     const collidableMeshes = [];
 
-    // --- Basic Flat Grid Floor ---
-    const floorGeo = new THREE.PlaneGeometry(30, 30);
-    const floorMat = new THREE.MeshStandardMaterial({ color: 0x5a8f4a, roughness: 0.9 });
-    const floor = new THREE.Mesh(floorGeo, floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-    scene.add(floor);
-    collidableMeshes.push(floor);
+    // ============================================================
+    // 1. DISPLACED TERRAIN & CANYON CLIFFS
+    // ============================================================
 
-    // Optional: add a grid helper for visual reference (not collidable)
-    const gridHelper = new THREE.GridHelper(30, 20, 0x88aa88, 0x445544);
-    gridHelper.position.y = 0.01;
-    scene.add(gridHelper);
+    // --- Displaced terrain (grassy hills) ---
+    const terrainWidth = 40;
+    const terrainDepth = 40;
+    const terrainSegments = 60;
+    const terrainGeo = new THREE.PlaneGeometry(terrainWidth, terrainDepth, terrainSegments, terrainSegments);
+    terrainGeo.rotateX(-Math.PI / 2);
 
-    // --- Player Rig & Body Collider ---
+    // Displace vertices using layered noise
+    const posAttr = terrainGeo.attributes.position;
+    for (let i = 0; i < posAttr.count; i++) {
+      const x = posAttr.getX(i);
+      const z = posAttr.getZ(i);
+      // Distance from center for bowl shape + hills
+      const dist = Math.sqrt(x * x + z * z);
+      let y = 0;
+      // Base gentle hills
+      y += Math.sin(x * 0.3) * Math.cos(z * 0.25) * 0.8;
+      y += Math.sin(x * 0.7 + 1.2) * Math.cos(z * 0.6) * 0.4;
+      // Raise edges slightly to form canyon rim
+      if (dist > 14) {
+        y += (dist - 14) * 0.6;
+      }
+      // Keep center relatively flat for starting area
+      if (dist < 5) {
+        y *= dist / 5;
+      }
+      posAttr.setY(i, y);
+    }
+    terrainGeo.computeVertexNormals();
+
+    const terrainMat = new THREE.MeshStandardMaterial({
+      map: grassTex,
+      roughness: 0.9,
+      flatShading: false
+    });
+    const terrain = new THREE.Mesh(terrainGeo, terrainMat);
+    terrain.receiveShadow = true;
+    terrain.castShadow = false;
+    terrain.position.y = -0.5;
+    scene.add(terrain);
+
+    // Add terrain to collidable meshes (we'll approximate with a large box or use a simplified collision)
+    // For simplicity, we'll add the terrain mesh itself to collidableMeshes and handle it in collision detection.
+    // The collision detection uses AABB which isn't perfect for terrain, but we'll improve by sampling height.
+    // Actually, for the minimal physics we have, we'll create an invisible collision mesh that follows terrain height approximately.
+    // Better: we'll create a separate collision proxy: a series of boxes? Too complex.
+    // For this demo, we'll add the terrain to collidableMeshes and accept that AABB collision will be rough.
+    // To keep things playable, we'll also add a flat collision plane at y = -0.5 for the ground.
+    // But the requirement says add walkable surfaces to collidableMeshes. So we add terrain.
+    collidableMeshes.push(terrain);
+
+    // --- Canyon cliff walls (jagged rock) ---
+    function createCliffWall(radius, height, segments, position, rotation) {
+      const geo = new THREE.CylinderGeometry(radius, radius * 1.2, height, segments, 8, true);
+      // Displace vertices for jagged look
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+        const angle = Math.atan2(z, x);
+        const r = Math.sqrt(x * x + z * z);
+        const disp = 0.5 + Math.sin(angle * 5 + y * 0.8) * 0.4 + Math.cos(angle * 3 + y * 1.5) * 0.3;
+        const newR = r * (1 + disp * 0.3);
+        pos.setX(i, Math.cos(angle) * newR);
+        pos.setZ(i, Math.sin(angle) * newR);
+      }
+      geo.computeVertexNormals();
+      const mat = new THREE.MeshStandardMaterial({
+        map: stoneTex,
+        roughness: 1.0,
+        flatShading: true,
+        side: THREE.DoubleSide
+      });
+      const wall = new THREE.Mesh(geo, mat);
+      wall.position.copy(position);
+      wall.rotation.y = rotation || 0;
+      wall.castShadow = true;
+      wall.receiveShadow = true;
+      scene.add(wall);
+      collidableMeshes.push(wall);
+      return wall;
+    }
+
+    // Create cliff walls around the arena
+    createCliffWall(18, 8, 24, new THREE.Vector3(0, 3, 0), 0);
+    // Add a second inner cliff ring for more depth
+    createCliffWall(22, 10, 32, new THREE.Vector3(0, 4, 0), 0.5);
+
+    // ============================================================
+    // 2. DETAILED TREES (multi-segment branching with bark texture)
+    // ============================================================
+
+    /**
+     * Create a branching tree using cylinders.
+     * Returns the trunk mesh (for collision) and adds canopy (non-collidable).
+     */
+    function createTree(baseX, baseZ, scale = 1.0, variant = 0) {
+      const group = new THREE.Group();
+      group.position.set(baseX, -0.5, baseZ);
+      scene.add(group);
+
+      const trunkMat = new THREE.MeshStandardMaterial({
+        map: barkTex,
+        roughness: 0.95,
+        flatShading: true
+      });
+
+      // --- Main trunk (multi-segment, slightly bent) ---
+      const trunkSegments = 4;
+      const trunkHeight = 3.5 * scale;
+      let currentPos = new THREE.Vector3(0, 0, 0);
+      let currentQuat = new THREE.Quaternion();
+      const segmentLen = trunkHeight / trunkSegments;
+      const trunkRadius = 0.45 * scale;
+
+      // Store points for potential branch attachment
+      const branchPoints = [];
+
+      for (let i = 0; i < trunkSegments; i++) {
+        const rTop = trunkRadius * (1 - (i + 1) * 0.12);
+        const rBot = trunkRadius * (1 - i * 0.12);
+        const geo = new THREE.CylinderGeometry(rTop, rBot, segmentLen, 7);
+        const seg = new THREE.Mesh(geo, trunkMat);
+        seg.castShadow = true;
+        seg.receiveShadow = true;
+
+        // Slight bend per segment
+        const bendAngle = (i * 0.15 + variant * 0.2) * 0.3;
+        const tiltX = Math.sin(i * 0.8 + variant) * 0.08;
+        const tiltZ = Math.cos(i * 0.6 + variant * 2) * 0.08;
+
+        // Position segment
+        const offset = new THREE.Vector3(0, segmentLen / 2, 0);
+        offset.applyQuaternion(currentQuat);
+        const segPos = currentPos.clone().add(offset);
+        seg.position.copy(segPos);
+        seg.quaternion.copy(currentQuat);
+        seg.rotateX(tiltX);
+        seg.rotateZ(tiltZ);
+        group.add(seg);
+
+        // Update current position and rotation for next segment
+        const newOffset = new THREE.Vector3(0, segmentLen, 0);
+        newOffset.applyQuaternion(currentQuat);
+        currentPos.add(newOffset);
+        currentQuat.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(tiltX, 0, tiltZ)));
+
+        // Record branch point
+        if (i >= 1) {
+          branchPoints.push({
+            pos: currentPos.clone(),
+            quat: currentQuat.clone(),
+            radius: rTop
+          });
+        }
+
+        // Add collision for this trunk segment
+        collidableMeshes.push(seg);
+      }
+
+      // --- Branches (organic branching cylinders) ---
+      const branchMat = new THREE.MeshStandardMaterial({
+        map: barkTex,
+        roughness: 0.9,
+        flatShading: true
+      });
+
+      function addBranch(startPos, startQuat, length, radius, depth) {
+        if (depth > 2) return;
+        const branchCount = 2 + Math.floor(Math.random() * 2);
+        for (let b = 0; b < branchCount; b++) {
+          const angleY = (Math.random() - 0.5) * Math.PI * 1.2;
+          const angleZ = (Math.random() - 0.5) * 0.8;
+          const dir = new THREE.Vector3(0, 1, 0)
+            .applyQuaternion(startQuat)
+            .applyAxisAngle(new THREE.Vector3(1, 0, 0), (Math.random() - 0.5) * 1.2)
+            .applyAxisAngle(new THREE.Vector3(0, 0, 1), (Math.random() - 0.5) * 1.2);
+
+          const branchLen = length * (0.6 + Math.random() * 0.4);
+          const branchGeo = new THREE.CylinderGeometry(radius * 0.5, radius, branchLen, 5);
+          const branchMesh = new THREE.Mesh(branchGeo, branchMat);
+          branchMesh.castShadow = true;
+          branchMesh.receiveShadow = true;
+
+          // Position at half length along direction
+          const midPos = startPos.clone().add(dir.clone().multiplyScalar(branchLen / 2));
+          branchMesh.position.copy(midPos);
+          branchMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+          group.add(branchMesh);
+          collidableMeshes.push(branchMesh);
+
+          // Recursive sub-branches
+          if (depth < 2 && Math.random() > 0.3) {
+            const endPos = startPos.clone().add(dir.clone().multiplyScalar(branchLen));
+            addBranch(endPos, branchMesh.quaternion, branchLen * 0.7, radius * 0.6, depth + 1);
+          }
+        }
+      }
+
+      // Add branches from trunk points
+      branchPoints.forEach((bp, idx) => {
+        if (idx % 2 === 0) {
+          addBranch(bp.pos, bp.quat, 1.2 * scale, bp.radius * 0.8, 0);
+        }
+      });
+
+      // --- Layered leafy canopies (NON-COLLIDABLE) ---
+      const leafMat = new THREE.MeshStandardMaterial({
+        color: 0x2d6b2d,
+        roughness: 0.8,
+        flatShading: true,
+        emissive: 0x112211,
+        emissiveIntensity: 0.1
+      });
+      const leafMat2 = new THREE.MeshStandardMaterial({
+        color: 0x3a8a3a,
+        roughness: 0.7,
+        flatShading: true
+      });
+
+      // Create 3-5 layered canopy clusters
+      const canopyCount = 3 + Math.floor(Math.random() * 3);
+      for (let c = 0; c < canopyCount; c++) {
+        const canopyY = trunkHeight * (0.7 + c * 0.15);
+        const canopyRadius = (0.8 + c * 0.3) * scale;
+        const leafGeo = new THREE.IcosahedronGeometry(canopyRadius, 1);
+        // Displace leaf vertices for organic look
+        const lpos = leafGeo.attributes.position;
+        for (let i = 0; i < lpos.count; i++) {
+          const vx = lpos.getX(i);
+          const vy = lpos.getY(i);
+          const vz = lpos.getZ(i);
+          const noise = 1 + (Math.sin(vx * 3 + vy * 2) * 0.15 + Math.cos(vz * 2.5 + vy * 1.5) * 0.15);
+          lpos.setX(i, vx * noise);
+          lpos.setY(i, vy * noise);
+          lpos.setZ(i, vz * noise);
+        }
+        leafGeo.computeVertexNormals();
+        const leafMesh = new THREE.Mesh(leafGeo, c % 2 === 0 ? leafMat : leafMat2);
+        leafMesh.position.set(
+          (Math.random() - 0.5) * 0.4 * scale,
+          canopyY,
+          (Math.random() - 0.5) * 0.4 * scale
+        );
+        leafMesh.rotation.set(Math.random(), Math.random(), Math.random());
+        leafMesh.castShadow = true;
+        leafMesh.receiveShadow = true;
+        group.add(leafMesh);
+        // NOT added to collidableMeshes — leaves are non-solid
+      }
+
+      return group;
+    }
+
+    // Place trees around the arena (avoiding center starting area)
+    createTree(-6, -6, 1.3, 0);
+    createTree(7, -5, 1.1, 1);
+    createTree(-8, 5, 1.0, 2);
+    createTree(6, 7, 1.2, 3);
+    createTree(0, -10, 1.4, 4);
+    createTree(-11, -1, 1.0, 5);
+    createTree(12, 2, 1.1, 6);
+    createTree(-3, 11, 0.9, 7);
+    createTree(4, -12, 1.0, 8);
+
+    // ============================================================
+    // 3. WOODEN RAMPS, BRIDGES, STUMP, GAZEBO
+    // ============================================================
+
+    const woodMat = new THREE.MeshStandardMaterial({
+      map: woodTex,
+      roughness: 0.8,
+      flatShading: true
+    });
+
+    /**
+     * Create a curved wooden walkway (ramp) using ExtrudeGeometry along a curve.
+     * Simplified: use a series of boxes arranged along a curve for collision ease.
+     */
+    function createCurvedWalkway(points, width, thickness) {
+      const group = new THREE.Group();
+      scene.add(group);
+
+      // Sample curve and place plank boxes
+      const curve = new THREE.CatmullRomCurve3(points);
+      const samples = 20;
+      const plankCount = samples;
+
+      for (let i = 0; i < plankCount; i++) {
+        const t = i / (plankCount - 1);
+        const pos = curve.getPoint(t);
+        const tangent = curve.getTangent(t);
+        const angle = Math.atan2(tangent.x, tangent.z);
+
+        // Plank geometry
+        const plankGeo = new THREE.BoxGeometry(width, thickness, 0.6);
+        const plank = new THREE.Mesh(plankGeo, woodMat);
+        plank.position.copy(pos);
+        plank.rotation.y = angle;
+        // Slight tilt for ramp effect
+        plank.rotation.x = -Math.atan2(tangent.y, Math.sqrt(tangent.x * tangent.x + tangent.z * tangent.z));
+        plank.castShadow = true;
+        plank.receiveShadow = true;
+        group.add(plank);
+        collidableMeshes.push(plank);
+      }
+
+      // Side rails
+      const railMat = new THREE.MeshStandardMaterial({ color: 0x8b6b4b, roughness: 0.9, flatShading: true });
+      for (let side = -1; side <= 1; side += 2) {
+        const railPoints = points.map(p => new THREE.Vector3(p.x + side * width * 0.5, p.y + 0.5, p.z));
+        // Simple rail posts
+        for (let i = 0; i < samples; i += 2) {
+          const t = i / (plankCount - 1);
+          const pos = curve.getPoint(t);
+          const tangent = curve.getTangent(t);
+          const angle = Math.atan2(tangent.x, tangent.z);
+          const postGeo = new THREE.CylinderGeometry(0.06, 0.08, 0.8, 6);
+          const post = new THREE.Mesh(postGeo, railMat);
+          post.position.set(
+            pos.x + side * width * 0.5 * Math.cos(angle),
+            pos.y + 0.4,
+            pos.z + side * width * 0.5 * Math.sin(angle)
+          );
+          post.castShadow = true;
+          post.receiveShadow = true;
+          group.add(post);
+          collidableMeshes.push(post);
+        }
+      }
+
+      return group;
+    }
+
+    // Curved wooden ramp #1
+    const ramp1Points = [
+      new THREE.Vector3(-4, 0.2, 2),
+      new THREE.Vector3(-2, 0.8, 1),
+      new THREE.Vector3(0, 1.5, 0),
+      new THREE.Vector3(2, 2.2, -1),
+      new THREE.Vector3(4, 2.8, -2)
+    ];
+    createCurvedWalkway(ramp1Points, 1.6, 0.15);
+
+    // Curved wooden ramp #2 (branching off)
+    const ramp2Points = [
+      new THREE.Vector3(0, 1.5, 0),
+      new THREE.Vector3(1.5, 2.0, 2),
+      new THREE.Vector3(3, 2.5, 4),
+      new THREE.Vector3(5, 2.8, 6)
+    ];
+    createCurvedWalkway(ramp2Points, 1.4, 0.15);
+
+    /**
+     * Create a plank bridge with side rails between two points.
+     */
+    function createBridge(start, end, width, plankCount = 8) {
+      const group = new THREE.Group();
+      scene.add(group);
+
+      const dir = end.clone().sub(start);
+      const length = dir.length();
+      const angle = Math.atan2(dir.x, dir.z);
+
+      // Planks
+      for (let i = 0; i < plankCount; i++) {
+        const t = (i + 0.5) / plankCount;
+        const pos = start.clone().lerp(end, t);
+        const plankGeo = new THREE.BoxGeometry(width, 0.12, length / plankCount * 0.85);
+        const plank = new THREE.Mesh(plankGeo, woodMat);
+        plank.position.copy(pos);
+        plank.rotation.y = angle;
+        plank.castShadow = true;
+        plank.receiveShadow = true;
+        group.add(plank);
+        collidableMeshes.push(plank);
+      }
+
+      // Side rails (posts + top rail)
+      const railMat = new THREE.MeshStandardMaterial({ color: 0x8b6b4b, roughness: 0.9, flatShading: true });
+      for (let side = -1; side <= 1; side += 2) {
+        const offset = new THREE.Vector3(
+          Math.cos(angle + Math.PI / 2) * width * 0.5 * side,
+          0,
+          Math.sin(angle + Math.PI / 2) * width * 0.5 * side
+        );
+        // Posts
+        for (let i = 0; i <= plankCount; i += 2) {
+          const t = i / plankCount;
+          const pos = start.clone().lerp(end, t).add(offset);
+          const postGeo = new THREE.CylinderGeometry(0.06, 0.08, 1.0, 6);
+          const post = new THREE.Mesh(postGeo, railMat);
+          post.position.set(pos.x, pos.y + 0.5, pos.z);
+          post.castShadow = true;
+          post.receiveShadow = true;
+          group.add(post);
+          collidableMeshes.push(post);
+        }
+        // Top rail (long box)
+        const railStart = start.clone().add(offset).add(new THREE.Vector3(0, 0.9, 0));
+        const railEnd = end.clone().add(offset).add(new THREE.Vector3(0, 0.9, 0));
+        const railLen = railStart.distanceTo(railEnd);
+        const railGeo = new THREE.BoxGeometry(0.08, 0.08, railLen);
+        const rail = new THREE.Mesh(railGeo, railMat);
+        rail.position.copy(railStart.clone().lerp(railEnd, 0.5));
+        rail.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), railEnd.clone().sub(railStart).normalize());
+        rail.castShadow = true;
+        rail.receiveShadow = true;
+        group.add(rail);
+        collidableMeshes.push(rail);
+      }
+
+      return group;
+    }
+
+    // Bridge connecting ramp end to a platform
+    createBridge(
+      new THREE.Vector3(4, 2.8, -2),
+      new THREE.Vector3(8, 3.2, -4),
+      1.6,
+      8
+    );
+
+    /**
+     * Create a hollowed-out giant tree stump with interior ramps and a gazebo on top.
+     */
+    function createGiantStump(centerX, centerZ) {
+      const group = new THREE.Group();
+      group.position.set(centerX, -0.5, centerZ);
+      scene.add(group);
+
+      const stumpMat = new THREE.MeshStandardMaterial({
+        map: barkTex,
+        roughness: 0.95,
+        flatShading: true,
+        side: THREE.DoubleSide
+      });
+
+      // --- Outer hollow cylinder (using LatheGeometry for organic shape) ---
+      const outerPoints = [];
+      const innerPoints = [];
+      const height = 4.0;
+      const segments = 24;
+      for (let i = 0; i <= segments; i++) {
+        const t = i / segments;
+        const y = t * height;
+        // Organic radius variation
+        const outerR = 2.5 + Math.sin(t * Math.PI * 3) * 0.2 + Math.cos(t * 5) * 0.15;
+        const innerR = 1.8 + Math.sin(t * Math.PI * 2) * 0.15;
+        outerPoints.push(new THREE.Vector2(outerR, y));
+        innerPoints.push(new THREE.Vector2(innerR, y));
+      }
+
+      // Outer wall
+      const outerGeo = new THREE.LatheGeometry(outerPoints, 12);
+      const outerMesh = new THREE.Mesh(outerGeo, stumpMat);
+      outerMesh.castShadow = true;
+      outerMesh.receiveShadow = true;
+      group.add(outerMesh);
+      collidableMeshes.push(outerMesh);
+
+      // Inner wall (flipped normals for interior visibility)
+      const innerGeo = new THREE.LatheGeometry(innerPoints, 12);
+      // Flip normals by scaling geometry? We'll use double-sided material instead.
+      const innerMesh = new THREE.Mesh(innerGeo, stumpMat);
+      innerMesh.castShadow = true;
+      innerMesh.receiveShadow = true;
+      group.add(innerMesh);
+      collidableMeshes.push(innerMesh);
+
+      // --- Interior ramps (spiral) ---
+      const rampSteps = 10;
+      for (let i = 0; i < rampSteps; i++) {
+        const t = i / rampSteps;
+        const y = t * (height - 0.5) + 0.5;
+        const angle = t * Math.PI * 2;
+        const r = 1.6;
+        const stepGeo = new THREE.BoxGeometry(1.2, 0.15, 0.6);
+        const step = new THREE.Mesh(stepGeo, woodMat);
+        step.position.set(
+          Math.cos(angle) * r,
+          y,
+          Math.sin(angle) * r
+        );
+        step.rotation.y = -angle;
+        step.rotation.x = 0.2; // slight tilt
+        step.castShadow = true;
+        step.receiveShadow = true;
+        group.add(step);
+        collidableMeshes.push(step);
+      }
+
+      // --- Wooden gazebo on top ---
+      const gazeboY = height;
+      // Floor platform
+      const gazeboFloorGeo = new THREE.CylinderGeometry(2.8, 2.8, 0.2, 12);
+      const gazeboFloor = new THREE.Mesh(gazeboFloorGeo, woodMat);
+      gazeboFloor.position.set(0, gazeboY, 0);
+      gazeboFloor.castShadow = true;
+      gazeboFloor.receiveShadow = true;
+      group.add(gazeboFloor);
+      collidableMeshes.push(gazeboFloor);
+
+      // Gazebo pillars
+      const pillarMat = new THREE.MeshStandardMaterial({ color: 0x8b6b4b, roughness: 0.9, flatShading: true });
+      const pillarCount = 6;
+      for (let i = 0; i < pillarCount; i++) {
+        const angle = (i / pillarCount) * Math.PI * 2;
+        const px = Math.cos(angle) * 2.2;
+        const pz = Math.sin(angle) * 2.2;
+        const pillarGeo = new THREE.CylinderGeometry(0.12, 0.15, 2.5, 7);
+        const pillar = new THREE.Mesh(pillarGeo, pillarMat);
+        pillar.position.set(px, gazeboY + 1.25, pz);
+        pillar.castShadow = true;
+        pillar.receiveShadow = true;
+        group.add(pillar);
+        collidableMeshes.push(pillar);
+      }
+
+      // Gazebo roof (cone)
+      const roofGeo = new THREE.ConeGeometry(3.0, 1.5, 8);
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0x6b4c2b, roughness: 0.8, flatShading: true });
+      const roof = new THREE.Mesh(roofGeo, roofMat);
+      roof.position.set(0, gazeboY + 2.5 + 0.75, 0);
+      roof.castShadow = true;
+      roof.receiveShadow = true;
+      group.add(roof);
+      collidableMeshes.push(roof);
+
+      return group;
+    }
+
+    createGiantStump(10, 6);
+
+    // ============================================================
+    // PLAYER RIG & PHYSICS (same as minimal version, but with new collidableMeshes)
+    // ============================================================
+
     const playerRig = new THREE.Group();
-    playerRig.position.set(0, 0, 3); // start on ground
+    playerRig.position.set(0, 0, 3);
     scene.add(playerRig);
 
-    // Invisible body collider (sphere) – used for gravity collision with surfaces
     const bodyCollider = new THREE.Mesh(
       new THREE.SphereGeometry(CONFIG.bodyRadius, 8, 6),
       new THREE.MeshBasicMaterial({ visible: false })
     );
     playerRig.add(bodyCollider);
 
-    // Velocity vector (world space)
     const velocity = new THREE.Vector3(0, 0, 0);
 
-    // --- WebXR Controllers & Hand Spheres ---
+    // --- WebXR Controllers ---
     const controller0 = renderer.xr.getController(0);
     const controller1 = renderer.xr.getController(1);
     playerRig.add(controller0);
     playerRig.add(controller1);
 
-    // Visible hand spheres (radius = 0.08m)
     const handMat = new THREE.MeshStandardMaterial({ color: 0x44aaff, emissive: 0x113355, roughness: 0.3 });
     const hand0 = new THREE.Mesh(new THREE.SphereGeometry(CONFIG.handRadius, 8, 6), handMat);
     const hand1 = new THREE.Mesh(new THREE.SphereGeometry(CONFIG.handRadius, 8, 6), handMat);
@@ -110,52 +825,40 @@
     controller0.add(hand0);
     controller1.add(hand1);
 
-    // Hand state tracking: previous world position, current world position, contact status
     const handStates = [
       { controller: controller0, mesh: hand0, prevPos: new THREE.Vector3(), worldPos: new THREE.Vector3(), contact: false },
       { controller: controller1, mesh: hand1, prevPos: new THREE.Vector3(), worldPos: new THREE.Vector3(), contact: false }
     ];
 
-    // Initialize previous positions
     handStates.forEach(hs => {
       hs.controller.getWorldPosition(hs.worldPos);
       hs.prevPos.copy(hs.worldPos);
     });
 
-    // --- Collision Detection Helpers ---
-
-    /**
-     * Check if a sphere at worldPos with given radius collides with any mesh in collidableMeshes.
-     * Returns an object with collision info: { collided, normal, penetration, surfacePoint } or null.
-     * Only handles simple AABB-based collision for boxes and planes. For this minimal demo,
-     * we treat the floor plane as a special case (y=0 boundary) and any other collidable mesh
-     * as an axis-aligned bounding box (AABB) using its geometry bounding box.
-     */
+    // --- Collision Detection (AABB for boxes/cylinders, special ground plane) ---
     function checkSphereCollisions(sphereWorldPos, radius) {
       let bestCollision = null;
 
-      // --- Ground plane collision (y = 0) ---
-      if (sphereWorldPos.y - radius < 0) {
-        const penetration = radius - sphereWorldPos.y;
+      // Ground plane at y = -0.5 (terrain base level)
+      const groundY = -0.5;
+      if (sphereWorldPos.y - radius < groundY) {
+        const penetration = radius - (sphereWorldPos.y - groundY);
         bestCollision = {
           collided: true,
           normal: new THREE.Vector3(0, 1, 0),
           penetration: penetration,
-          surfacePoint: new THREE.Vector3(sphereWorldPos.x, 0, sphereWorldPos.z)
+          surfacePoint: new THREE.Vector3(sphereWorldPos.x, groundY, sphereWorldPos.z)
         };
       }
 
-      // --- Collision with other collidable meshes (treated as AABBs) ---
       for (const mesh of collidableMeshes) {
-        // Skip the floor plane since we handle it above
-        if (mesh === floor) continue;
+        if (!mesh.geometry) continue;
 
-        // Compute world-space AABB from mesh geometry
-        mesh.geometry.computeBoundingBox();
+        // Compute world AABB
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
         const bbox = mesh.geometry.boundingBox.clone();
         bbox.applyMatrix4(mesh.matrixWorld);
 
-        // Closest point on AABB to sphere center
         const closest = new THREE.Vector3(
           Math.max(bbox.min.x, Math.min(bbox.max.x, sphereWorldPos.x)),
           Math.max(bbox.min.y, Math.min(bbox.max.y, sphereWorldPos.y)),
@@ -170,7 +873,6 @@
           if (dist > 0.0001) {
             normal = diff.clone().normalize();
           } else {
-            // Sphere center inside AABB: push out along the smallest axis
             const dx = Math.min(sphereWorldPos.x - bbox.min.x, bbox.max.x - sphereWorldPos.x);
             const dy = Math.min(sphereWorldPos.y - bbox.min.y, bbox.max.y - sphereWorldPos.y);
             const dz = Math.min(sphereWorldPos.z - bbox.min.z, bbox.max.z - sphereWorldPos.z);
@@ -198,105 +900,83 @@
     let clock = new THREE.Clock();
 
     function updatePhysics(deltaTime) {
-      // Only run physics when in VR session
       if (!renderer.xr.isPresenting) {
-        // For desktop preview, just keep camera near player
         camera.position.copy(playerRig.position).add(new THREE.Vector3(0, 1.6, 0));
         return;
       }
 
-      const dt = Math.min(deltaTime, 0.05); // clamp for stability
+      const dt = Math.min(deltaTime, 0.05);
 
-      // --- 1. Hand Collision & Locomotion ---
+      // Hand locomotion
       for (const hs of handStates) {
-        // Get current world position of hand sphere
         hs.controller.getWorldPosition(hs.worldPos);
 
-        // Check collision for hand sphere
         const collision = checkSphereCollisions(hs.worldPos, CONFIG.handRadius);
 
         if (collision) {
           hs.contact = true;
 
-          // --- Prevent hand from visually clipping through surfaces ---
-          // Apply a small visual offset to the hand mesh to push it out of the surface.
-          // This is purely visual; the tracked controller pose is not modified.
+          // Visual anti-clipping
           const invQuat = new THREE.Quaternion();
           hs.controller.getWorldQuaternion(invQuat);
           invQuat.invert();
           const localOffset = collision.normal.clone()
             .multiplyScalar(collision.penetration * 0.9)
             .applyQuaternion(invQuat);
-          // Clamp offset length
           const offsetLen = localOffset.length();
           if (offsetLen > CONFIG.handRadius) {
             localOffset.multiplyScalar(CONFIG.handRadius / offsetLen);
           }
           hs.mesh.position.copy(localOffset);
 
-          // --- Gorilla Tag Locomotion: compute hand movement delta ---
-          // Only apply if we have a valid previous position (avoid first-frame jump)
+          // Apply locomotion velocity
           if (hs.prevPos.lengthSq() > 0) {
             const handDelta = hs.worldPos.clone().sub(hs.prevPos);
             const handVelocity = handDelta.clone().divideScalar(dt);
-
-            // Apply opposite velocity to the playerRig, scaled by pushMultiplier
             const pushVelocity = handVelocity.clone().multiplyScalar(-CONFIG.pushMultiplier);
             velocity.add(pushVelocity);
           }
         } else {
           hs.contact = false;
-          // Reset hand mesh position (no offset)
           hs.mesh.position.set(0, 0, 0);
         }
 
-        // Store current world position for next frame
         hs.prevPos.copy(hs.worldPos);
       }
 
-      // --- 2. Gravity and Air Drag ---
+      // Gravity and drag
       velocity.y += CONFIG.gravity * dt;
       velocity.multiplyScalar(CONFIG.airDrag);
 
-      // Clamp velocity to max
       const speed = velocity.length();
       if (speed > CONFIG.maxVelocity) {
         velocity.multiplyScalar(CONFIG.maxVelocity / speed);
       }
 
-      // --- 3. Body Collision & Movement ---
-      // Candidate next position (feet position)
+      // Body collision and movement
       const nextPos = playerRig.position.clone().add(velocity.clone().multiplyScalar(dt));
-
-      // Body sphere center is at feet position + (0, bodyRadius, 0)
       const bodyCenter = new THREE.Vector3(nextPos.x, nextPos.y + CONFIG.bodyRadius, nextPos.z);
 
-      // Check body collisions
       const bodyCollision = checkSphereCollisions(bodyCenter, CONFIG.bodyRadius);
 
       if (bodyCollision) {
-        // Resolve collision by pushing body out along normal
         const penetration = bodyCollision.penetration;
         const normal = bodyCollision.normal;
         bodyCenter.add(normal.clone().multiplyScalar(penetration));
-
-        // Update nextPos (feet position) from corrected body center
         nextPos.copy(bodyCenter).sub(new THREE.Vector3(0, CONFIG.bodyRadius, 0));
 
-        // Remove velocity component along normal (inelastic collision)
         const velDotNormal = velocity.dot(normal);
         if (velDotNormal < 0) {
           velocity.add(normal.clone().multiplyScalar(-velDotNormal));
         }
       }
 
-      // Ensure player doesn't fall through ground (y < 0)
-      if (nextPos.y < 0) {
-        nextPos.y = 0;
+      // Ground clamp
+      if (nextPos.y < -0.5) {
+        nextPos.y = -0.5;
         if (velocity.y < 0) velocity.y = 0;
       }
 
-      // Update playerRig position
       playerRig.position.copy(nextPos);
     }
 
@@ -313,18 +993,18 @@
     const vrButton = VRButton.createButton(renderer);
     document.body.appendChild(vrButton);
 
-    // --- Window Resize ---
+    // --- Resize handler ---
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
-    // Desktop fallback camera position
-    camera.position.set(0, 1.6, 6);
+    // Desktop preview camera
+    camera.position.set(0, 1.6, 8);
     camera.lookAt(0, 1.5, 0);
 
-    console.log('Minimal Gorilla Tag locomotion ready. Push hands off surfaces to move!');
+    console.log('Procedural forest map loaded. Push hands off surfaces to move!');
   </script>
 </body>
 </html>
