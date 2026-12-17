@@ -1013,7 +1013,6 @@
     const gvrBadgeTouch=[];
     ['owner','moderator','trial','creator'].forEach((k,i)=>{const x=(i-1.5)*2.3;const p=new THREE.Mesh(new THREE.CylinderGeometry(.58,.7,.8,8),new THREE.MeshStandardMaterial({color:gvrBadge[k][1],metalness:.35}));p.position.set(x,-.4,-2);gvrRoom.add(p);const t=new THREE.Mesh(new THREE.PlaneGeometry(1.5,.3),new THREE.MeshBasicMaterial({map:gvrTexture(gvrBadge[k][0])}));t.position.set(x,.12,-2);gvrRoom.add(t);const touch=new THREE.Mesh(new THREE.CylinderGeometry(.72,.72,.25,10),new THREE.MeshBasicMaterial({visible:false}));touch.position.set(x,.1,-2);gvrRoom.add(touch);touch.userData.badge=k;gvrBadgeTouch.push(touch);});
     function gvrUnlock(k){if(k==='owner'){gvrMessage('Owner badge is reserved for the game owner.');return;}const n=Number(gvrId);const code=k==='trial'?(n*7+13)%10000:k==='moderator'?(n*9+21)%10000:(n*11+5)%10000;const v=prompt('Enter 4-digit '+gvrBadge[k][0]+' code');if(v===String(code).padStart(4,'0')){if(!GVR.badges.includes(k))GVR.badges.push(k);localStorage.setItem('gvrBadges',JSON.stringify(GVR.badges));gvrDrawBadges();gvrMessage(gvrBadge[k][0]+' unlocked');}else gvrMessage('Incorrect badge code');}
-    const gvrBadgeTouch=[];
     gvrButton(gvrRoom,'EXIT MAP',[0,.45,4],()=>{playerRig.position.set(0,2,0);velocity.set(0,0,0);},0x287b4b);
     function gvrToggle(k){GVR.mods[k]=!GVR.mods[k];gvrMessage(k.toUpperCase()+': '+(GVR.mods[k]?'ON':'OFF'));}
     gvrButton(gvrRoom,'FLY MODE',[-3,.45,2],()=>gvrToggle('fly'));
