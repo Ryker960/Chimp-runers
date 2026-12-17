@@ -820,11 +820,11 @@
     // --- WebXR Controllers ---
     const controller0 = renderer.xr.getController(0);
     const controller1 = renderer.xr.getController(1);
-    // Controllers must share the rig's transform with the XR camera.
-    // This keeps hand poses and head poses in the same coordinate space
-    // while the rig is translated by arm-push locomotion.
-    playerRig.add(controller0);
-    playerRig.add(controller1);
+    // WebXR controller poses are already expressed in reference space.
+    // Keep controller objects outside the moving player rig to avoid feeding
+    // rig translation back into hand velocity (which causes runaway jitter).
+    scene.add(controller0);
+    scene.add(controller1);
 
     const handMat = new THREE.MeshStandardMaterial({ color: 0x44aaff, emissive: 0x113355, roughness: 0.3 });
     const hand0 = new THREE.Mesh(new THREE.SphereGeometry(CONFIG.handRadius, 8, 6), handMat);
@@ -915,9 +915,12 @@
 
       // Hand locomotion
       for (const hs of handStates) {
+        // Raw tracked hand pose is independent of playerRig translation.
+        // Use it for hand velocity, then offset it by the rig for world collision.
         hs.controller.getWorldPosition(hs.worldPos);
+        const handWorldPos = hs.worldPos.clone().add(playerRig.position);
 
-        const collision = checkSphereCollisions(hs.worldPos, CONFIG.handRadius);
+        const collision = checkSphereCollisions(handWorldPos, CONFIG.handRadius);
 
         if (collision) {
           hs.contact = true;
