@@ -839,9 +839,14 @@
       { controller: controller1, mesh: hand1, prevPos: new THREE.Vector3(), worldPos: new THREE.Vector3(), contact: false }
     ];
 
-    handStates.forEach(hs => {
-      hs.controller.getWorldPosition(hs.worldPos);
-      hs.prevPos.copy(hs.worldPos);
+    let handTrackingReady = false;
+    renderer.xr.addEventListener('sessionstart', () => {
+      handTrackingReady = false;
+      velocity.set(0, 0, 0);
+    });
+    renderer.xr.addEventListener('sessionend', () => {
+      handTrackingReady = false;
+      velocity.set(0, 0, 0);
     });
 
     // --- Collision Detection (AABB for boxes/cylinders, special ground plane) ---
@@ -913,19 +918,25 @@
 
       const dt = Math.min(deltaTime, 0.05);
 
-      // Hand locomotion
+      // Hand locomotion. Ignore the first tracked sample after entering VR
+      // so a stale controller pose cannot launch the player.
       for (const hs of handStates) {
-        // Raw tracked hand pose is independent of playerRig translation.
-        // Use it for hand velocity, then offset it by the rig for world collision.
         hs.controller.getWorldPosition(hs.worldPos);
-        const handWorldPos = hs.worldPos.clone().add(playerRig.position);
+        const handWorldPos = hs.worldPos.clone();
+
+        if (!handTrackingReady) {
+          hs.prevPos.copy(hs.worldPos);
+          hs.contact = false;
+          hs.mesh.position.set(0, 0, 0);
+          continue;
+        }
 
         const collision = checkSphereCollisions(handWorldPos, CONFIG.handRadius);
 
         if (collision) {
           hs.contact = true;
 
-          // Visual anti-clipping
+          // Keep the hand sphere from visually sinking into a surface.
           const invQuat = new THREE.Quaternion();
           hs.controller.getWorldQuaternion(invQuat);
           invQuat.invert();
@@ -938,12 +949,14 @@
           }
           hs.mesh.position.copy(localOffset);
 
-          // Apply locomotion velocity
-          if (hs.prevPos.lengthSq() > 0) {
-            const handDelta = hs.worldPos.clone().sub(hs.prevPos);
-            const handVelocity = handDelta.clone().divideScalar(dt);
-            const pushVelocity = handVelocity.clone().multiplyScalar(-CONFIG.pushMultiplier);
-            velocity.add(pushVelocity);
+          // Only push when the hand is moving INTO the surface.
+          // Ignore sideways tracking noise, which previously built up
+          // velocity every frame and made the entire view shake.
+          const handDelta = hs.worldPos.clone().sub(hs.prevPos);
+          const intoSurface = handDelta.dot(collision.normal);
+          if (intoSurface < -0.0015) {
+            const pushSpeed = Math.min((-intoSurface / dt), 8);
+            velocity.add(collision.normal.clone().multiplyScalar(pushSpeed * CONFIG.pushMultiplier));
           }
         } else {
           hs.contact = false;
@@ -952,6 +965,7 @@
 
         hs.prevPos.copy(hs.worldPos);
       }
+      handTrackingReady = true;
 
       // Gravity and drag
       velocity.y += CONFIG.gravity * dt;
