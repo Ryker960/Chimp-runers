@@ -804,9 +804,10 @@
     const playerRig = new THREE.Group();
     playerRig.position.set(0, 0, 3);
     scene.add(playerRig);
-    // The XR camera must move with the player rig for locomotion to be visible.
+    // Keep the XR camera inside the rig, but leave its local pose at the
+    // WebXR origin. The headset supplies the real head position and rotation.
     playerRig.add(camera);
-    camera.position.set(0, 1.6, 0);
+    camera.position.set(0, 0, 0);
 
     const bodyCollider = new THREE.Mesh(
       new THREE.SphereGeometry(CONFIG.bodyRadius, 8, 6),
@@ -819,9 +820,11 @@
     // --- WebXR Controllers ---
     const controller0 = renderer.xr.getController(0);
     const controller1 = renderer.xr.getController(1);
-    // Controller poses stay in world space; only the camera/player rig moves.
-    scene.add(controller0);
-    scene.add(controller1);
+    // Controllers must share the rig's transform with the XR camera.
+    // This keeps hand poses and head poses in the same coordinate space
+    // while the rig is translated by arm-push locomotion.
+    playerRig.add(controller0);
+    playerRig.add(controller1);
 
     const handMat = new THREE.MeshStandardMaterial({ color: 0x44aaff, emissive: 0x113355, roughness: 0.3 });
     const hand0 = new THREE.Mesh(new THREE.SphereGeometry(CONFIG.handRadius, 8, 6), handMat);
@@ -1093,9 +1096,11 @@
       renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
-    // Desktop preview camera
-    camera.position.set(0, 1.6, 0);
-    camera.lookAt(0, 1.5, -1);
+    // Desktop preview camera (WebXR overrides this pose during VR).
+    if (!renderer.xr.isPresenting) {
+      camera.position.set(0, 1.6, 0);
+      camera.lookAt(0, 1.5, -1);
+    }
 
     console.log('Forest map with PeerJS multiplayer loaded.');
   </script>
