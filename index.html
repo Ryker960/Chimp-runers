@@ -994,7 +994,7 @@
     function gvrMessage(s){let e=document.getElementById('gvr-status');if(!e){e=document.createElement('div');e.id='gvr-status';e.style.cssText='position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:9999;background:#101820dd;color:white;padding:10px 14px;border-radius:12px;font:bold 14px sans-serif';document.body.appendChild(e);}e.textContent=s;}
     // Torso and four 3D chest badges.
     const gvrTorso=new THREE.Group();scene.add(gvrTorso);
-    const gvrBody=new THREE.Mesh(new THREE.CapsuleGeometry(.24,.48,4,8),new THREE.MeshStandardMaterial({color:0x76502e}));gvrBody.position.y=-.38;gvrTorso.add(gvrBody);
+    const gvrBody=new THREE.Mesh(new THREE.SphereGeometry(.29,16,12),new THREE.MeshStandardMaterial({color:0x76502e}));gvrBody.position.y=-.38;gvrTorso.add(gvrBody);
     const gvrBadgeGroup=new THREE.Group();gvrBadgeGroup.position.set(0,-.32,.23);gvrTorso.add(gvrBadgeGroup);
     function gvrDrawBadges(){while(gvrBadgeGroup.children.length)gvrBadgeGroup.remove(gvrBadgeGroup.children[0]);GVR.badges.slice(0,4).forEach((k,i)=>{const b=gvrBadge[k];if(!b)return;const g=new THREE.Group();g.position.x=(i-1.5)*.11;gvrBadgeGroup.add(g);const m=new THREE.Mesh(new THREE.BoxGeometry(.095,.1,.035),new THREE.MeshStandardMaterial({color:b[1],emissive:b[1],emissiveIntensity:.2}));g.add(m);const c=document.createElement('canvas');c.width=128;c.height=128;const x=c.getContext('2d');x.fillStyle='white';x.font='bold 90px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(b[2],64,67);const icon=new THREE.Mesh(new THREE.PlaneGeometry(.08,.08),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c),transparent:true}));icon.position.z=.02;g.add(icon);});}
     gvrDrawBadges();
@@ -1002,7 +1002,7 @@
     const gvrMirror=new THREE.Group();gvrMirror.position.set(0,1.7,-2.8);scene.add(gvrMirror);
     const gvrFrame=new THREE.Mesh(new THREE.BoxGeometry(1.7,2.3,.12),new THREE.MeshStandardMaterial({color:0x8b6b45,metalness:.5}));gvrMirror.add(gvrFrame);
     const gvrGlass=new THREE.Mesh(new THREE.PlaneGeometry(1.5,2.1),new THREE.MeshStandardMaterial({color:0x8db8c8,metalness:.9,roughness:.12,emissive:0x183040}));gvrGlass.position.z=.07;gvrMirror.add(gvrGlass);
-    const gvrReflection=new THREE.Mesh(new THREE.CapsuleGeometry(.22,.55,4,8),new THREE.MeshBasicMaterial({color:0x76502e}));gvrReflection.position.set(0,-.35,.09);gvrMirror.add(gvrReflection);
+    const gvrReflection=new THREE.Mesh(new THREE.SphereGeometry(.25,16,12),new THREE.MeshBasicMaterial({color:0x76502e}));gvrReflection.position.set(0,-.35,.09);gvrMirror.add(gvrReflection);
     // Secret room at y=-80, fully enclosed.
     const gvrRoom=new THREE.Group();gvrRoom.position.y=-80;scene.add(gvrRoom);
     const gvrWallMat=new THREE.MeshStandardMaterial({color:0x202b3a,roughness:.9});
