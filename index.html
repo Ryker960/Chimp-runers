@@ -7,7 +7,8 @@
   <title>Gorilla Tag – Procedural Forest Map</title>
   <style>
     body { margin: 0; overflow: hidden; font-family: sans-serif; }
-    #enter-vr-button { position: fixed !important; left: 50% !important; right: auto !important; bottom: 24px !important; top: auto !important; transform: translateX(-50%) !important; z-index: 99999 !important; display: block !important; width: min(280px, 80vw) !important; padding: 16px 20px !important; border: 2px solid white !important; border-radius: 14px !important; background: #16833b !important; color: white !important; font: bold 20px sans-serif !important; text-align: center !important; opacity: 1 !important; cursor: pointer !important; }
+    canvas { position: fixed !important; inset: 0 !important; z-index: 0 !important; }
+    #enter-vr-button { position: fixed !important; left: 50% !important; bottom: max(28px, env(safe-area-inset-bottom)) !important; top: auto !important; transform: translateX(-50%) !important; z-index: 2147483647 !important; display: block !important; visibility: visible !important; pointer-events: auto !important; width: min(320px, 86vw) !important; min-height: 64px !important; padding: 18px 22px !important; border: 3px solid white !important; border-radius: 16px !important; background: #087f36 !important; color: #fff !important; font: 900 22px sans-serif !important; text-align: center !important; opacity: 1 !important; box-shadow: 0 4px 18px #000b !important; }
     #info {
       position: absolute;
       top: 20px;
@@ -23,7 +24,6 @@
 </head>
 <body>
   <div id="info">🦍 Gorilla Tag – Procedural Forest Map</div>
-  <button id="enter-vr-button" type="button">ENTER VR</button>
 
   <script type="importmap">
     {
@@ -1076,7 +1076,7 @@
       if (!window.isSecureContext) { vrButton.textContent = 'OPEN HTTPS LINK'; return; }
       if (!navigator.xr) { vrButton.textContent = 'WEBXR NOT AVAILABLE'; return; }
       try {
-        const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] });
+        const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
         await renderer.xr.setSession(session);
         vrButton.style.display = 'none';
       } catch (err) { vrButton.textContent = 'VR ERROR: ' + (err.name || 'TRY AGAIN'); console.error('VR start failed', err); }
@@ -1098,5 +1098,6 @@
 
     console.log('Forest map with PeerJS multiplayer loaded.');
   </script>
+  <button id="enter-vr-button" type="button">ENTER VR</button>
 </body>
 </html>
