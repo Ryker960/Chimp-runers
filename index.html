@@ -7,6 +7,7 @@
   <title>Gorilla Tag – Procedural Forest Map</title>
   <style>
     body { margin: 0; overflow: hidden; font-family: sans-serif; }
+    #enter-vr-button { position: fixed !important; left: 50% !important; right: auto !important; bottom: 24px !important; top: auto !important; transform: translateX(-50%) !important; z-index: 99999 !important; display: block !important; width: min(280px, 80vw) !important; padding: 16px 20px !important; border: 2px solid white !important; border-radius: 14px !important; background: #16833b !important; color: white !important; font: bold 20px sans-serif !important; text-align: center !important; opacity: 1 !important; cursor: pointer !important; }
     #info {
       position: absolute;
       top: 20px;
@@ -1071,7 +1072,13 @@
 
     // --- VR Button ---
     const vrButton = VRButton.createButton(renderer);
+    vrButton.id = 'enter-vr-button';
+    vrButton.textContent = 'ENTER VR';
+    vrButton.setAttribute('aria-label', 'Enter virtual reality');
     document.body.appendChild(vrButton);
+    if (!window.isSecureContext) { vrButton.textContent = 'OPEN USING HTTPS'; vrButton.disabled = true; }
+    else if (!navigator.xr) { vrButton.textContent = 'WEBXR NOT AVAILABLE'; vrButton.disabled = true; }
+    else { navigator.xr.isSessionSupported('immersive-vr').then(ok => { if (!ok) { vrButton.textContent = 'VR NOT SUPPORTED HERE'; vrButton.disabled = true; } }).catch(() => { vrButton.textContent = 'VR CHECK FAILED'; }); }
 
     // --- Resize handler ---
     window.addEventListener('resize', () => {
