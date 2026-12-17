@@ -41,10 +41,10 @@
     const CONFIG = {
       bodyRadius: 0.35,
       handRadius: 0.08,
-      pushMultiplier: 1.8,
-      airDrag: 0.98,
-      gravity: -12.0,
-      maxVelocity: 15.0
+      pushMultiplier: 1.15,
+      airDrag: 0.985,
+      gravity: -9.8,
+      maxVelocity: 6.0
     };
 
     // --- Scene Setup ---
@@ -948,13 +948,16 @@
           }
           hs.mesh.position.copy(localOffset);
 
-          // Move the player opposite to the hand's tracked movement.
-          // This is the classic arm-push behavior used by Gorilla locomotion.
+          // Apply a bounded push only when the hand moves INTO the surface.
+          // Limiting per-frame hand travel and push impulse prevents launch spikes.
           const handDelta = trackedPos.clone().sub(hs.prevPos);
-          const handSpeed = handDelta.length() / Math.max(dt, 0.001);
-          if (handSpeed > 0.015) {
-            const push = handDelta.multiplyScalar(-CONFIG.pushMultiplier);
-            velocity.add(push.divideScalar(dt));
+          const handTravel = handDelta.length();
+          if (handTravel > 0.001 && handDelta.dot(collision.normal) < 0) {
+            if (handTravel > 0.08) handDelta.setLength(0.08);
+            const pushImpulse = handDelta.multiplyScalar(-CONFIG.pushMultiplier / Math.max(dt, 0.016));
+            const pushStrength = pushImpulse.length();
+            if (pushStrength > 3.2) pushImpulse.setLength(3.2);
+            velocity.add(pushImpulse);
           }
         } else {
           hs.contact = false;
