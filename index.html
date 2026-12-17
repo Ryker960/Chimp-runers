@@ -820,11 +820,10 @@
     // --- WebXR Controllers ---
     const controller0 = renderer.xr.getController(0);
     const controller1 = renderer.xr.getController(1);
-    // WebXR controller poses are already expressed in reference space.
-    // Keep controller objects outside the moving player rig to avoid feeding
-    // rig translation back into hand velocity (which causes runaway jitter).
-    scene.add(controller0);
-    scene.add(controller1);
+    // Parent tracked controllers to the player rig. Their local positions
+    // remain the raw WebXR tracking poses; the rig supplies player translation.
+    playerRig.add(controller0);
+    playerRig.add(controller1);
 
     const handMat = new THREE.MeshStandardMaterial({ color: 0x44aaff, emissive: 0x113355, roughness: 0.3 });
     const hand0 = new THREE.Mesh(new THREE.SphereGeometry(CONFIG.handRadius, 8, 6), handMat);
@@ -918,83 +917,75 @@
 
       const dt = Math.min(deltaTime, 0.05);
 
-      // Hand locomotion. Ignore the first tracked sample after entering VR
-      // so a stale controller pose cannot launch the player.
+      // Gorilla-style locomotion: controller.position is the raw tracked
+      // position relative to the player rig. Never use world position here,
+      // because that includes our own rig movement and creates feedback jitter.
       for (const hs of handStates) {
-        hs.controller.getWorldPosition(hs.worldPos);
-        const handWorldPos = hs.worldPos.clone();
+        const trackedPos = hs.controller.position;
+        hs.worldPos.copy(trackedPos).add(playerRig.position);
 
         if (!handTrackingReady) {
-          hs.prevPos.copy(hs.worldPos);
+          hs.prevPos.copy(trackedPos);
           hs.contact = false;
           hs.mesh.position.set(0, 0, 0);
           continue;
         }
 
-        const collision = checkSphereCollisions(handWorldPos, CONFIG.handRadius);
+        const collision = checkSphereCollisions(hs.worldPos, CONFIG.handRadius);
 
         if (collision) {
           hs.contact = true;
 
-          // Keep the hand sphere from visually sinking into a surface.
+          // Push the hand sphere out of the surface.
           const invQuat = new THREE.Quaternion();
           hs.controller.getWorldQuaternion(invQuat);
           invQuat.invert();
           const localOffset = collision.normal.clone()
             .multiplyScalar(collision.penetration * 0.9)
             .applyQuaternion(invQuat);
-          const offsetLen = localOffset.length();
-          if (offsetLen > CONFIG.handRadius) {
-            localOffset.multiplyScalar(CONFIG.handRadius / offsetLen);
+          if (localOffset.length() > CONFIG.handRadius) {
+            localOffset.setLength(CONFIG.handRadius);
           }
           hs.mesh.position.copy(localOffset);
 
-          // Only push when the hand is moving INTO the surface.
-          // Ignore sideways tracking noise, which previously built up
-          // velocity every frame and made the entire view shake.
-          const handDelta = hs.worldPos.clone().sub(hs.prevPos);
-          const intoSurface = handDelta.dot(collision.normal);
-          if (intoSurface < -0.0015) {
-            const pushSpeed = Math.min((-intoSurface / dt), 8);
-            velocity.add(collision.normal.clone().multiplyScalar(pushSpeed * CONFIG.pushMultiplier));
+          // Move the player opposite to the hand's tracked movement.
+          // This is the classic arm-push behavior used by Gorilla locomotion.
+          const handDelta = trackedPos.clone().sub(hs.prevPos);
+          const handSpeed = handDelta.length() / Math.max(dt, 0.001);
+          if (handSpeed > 0.015) {
+            const push = handDelta.multiplyScalar(-CONFIG.pushMultiplier);
+            velocity.add(push.divideScalar(dt));
           }
         } else {
           hs.contact = false;
           hs.mesh.position.set(0, 0, 0);
         }
 
-        hs.prevPos.copy(hs.worldPos);
+        hs.prevPos.copy(trackedPos);
       }
       handTrackingReady = true;
 
-      // Gravity and drag
+      // Gravity and damping.
       velocity.y += CONFIG.gravity * dt;
-      velocity.multiplyScalar(CONFIG.airDrag);
+      velocity.multiplyScalar(Math.pow(CONFIG.airDrag, dt * 60));
 
       const speed = velocity.length();
       if (speed > CONFIG.maxVelocity) {
         velocity.multiplyScalar(CONFIG.maxVelocity / speed);
       }
 
-      // Body collision and movement
-      const nextPos = playerRig.position.clone().add(velocity.clone().multiplyScalar(dt));
+      // Move the player rig and resolve body collisions.
+      const nextPos = playerRig.position.clone().addScaledVector(velocity, dt);
       const bodyCenter = new THREE.Vector3(nextPos.x, nextPos.y + CONFIG.bodyRadius, nextPos.z);
-
       const bodyCollision = checkSphereCollisions(bodyCenter, CONFIG.bodyRadius);
 
       if (bodyCollision) {
-        const penetration = bodyCollision.penetration;
-        const normal = bodyCollision.normal;
-        bodyCenter.add(normal.clone().multiplyScalar(penetration));
+        bodyCenter.addScaledVector(bodyCollision.normal, bodyCollision.penetration);
         nextPos.copy(bodyCenter).sub(new THREE.Vector3(0, CONFIG.bodyRadius, 0));
-
-        const velDotNormal = velocity.dot(normal);
-        if (velDotNormal < 0) {
-          velocity.add(normal.clone().multiplyScalar(-velDotNormal));
-        }
+        const into = velocity.dot(bodyCollision.normal);
+        if (into < 0) velocity.addScaledVector(bodyCollision.normal, -into);
       }
 
-      // Ground clamp
       if (nextPos.y < -0.5) {
         nextPos.y = -0.5;
         if (velocity.y < 0) velocity.y = 0;
@@ -1002,7 +993,6 @@
 
       playerRig.position.copy(nextPos);
     }
-
 
     // --- Gorilla avatar, badge system, secret chamber and PeerJS ---
     const GVR = { badges: JSON.parse(localStorage.getItem('gvrBadges') || '[]'), mods:{fly:false,speed:false,gravity:false,arms:false}, hammer:null, peers:new Map(), host:false, conn:null, peer:null };
