@@ -366,7 +366,7 @@
           material
         );
         proxy.position.set(Math.cos(mid) * radius, centerY, Math.sin(mid) * radius);
-        proxy.rotation.y = -mid;
+        proxy.rotation.y = -mid - Math.PI / 2;
         proxy.visible = false;
         scene.add(proxy);
         collidableMeshes.push(proxy);
