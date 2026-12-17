@@ -23,6 +23,7 @@
 </head>
 <body>
   <div id="info">🦍 Gorilla Tag – Procedural Forest Map</div>
+  <button id="enter-vr-button" type="button">ENTER VR</button>
 
   <script type="importmap">
     {
@@ -35,8 +36,7 @@
 
   <script type="module">
     import * as THREE from 'three';
-    import { VRButton } from 'three/addons/webxr/VRButton.js';
-
+    
     // --- Configuration ---
     const CONFIG = {
       bodyRadius: 0.35,
@@ -1071,14 +1071,19 @@
     renderer.setAnimationLoop(animate);
 
     // --- VR Button ---
-    const vrButton = VRButton.createButton(renderer);
-    vrButton.id = 'enter-vr-button';
-    vrButton.textContent = 'ENTER VR';
-    vrButton.setAttribute('aria-label', 'Enter virtual reality');
-    document.body.appendChild(vrButton);
-    if (!window.isSecureContext) { vrButton.textContent = 'OPEN USING HTTPS'; vrButton.disabled = true; }
-    else if (!navigator.xr) { vrButton.textContent = 'WEBXR NOT AVAILABLE'; vrButton.disabled = true; }
-    else { navigator.xr.isSessionSupported('immersive-vr').then(ok => { if (!ok) { vrButton.textContent = 'VR NOT SUPPORTED HERE'; vrButton.disabled = true; } }).catch(() => { vrButton.textContent = 'VR CHECK FAILED'; }); }
+    const vrButton = document.getElementById('enter-vr-button');
+    vrButton.addEventListener('click', async () => {
+      if (!window.isSecureContext) { vrButton.textContent = 'OPEN HTTPS LINK'; return; }
+      if (!navigator.xr) { vrButton.textContent = 'WEBXR NOT AVAILABLE'; return; }
+      try {
+        const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] });
+        await renderer.xr.setSession(session);
+        vrButton.style.display = 'none';
+      } catch (err) { vrButton.textContent = 'VR ERROR: ' + (err.name || 'TRY AGAIN'); console.error('VR start failed', err); }
+    });
+    if (!window.isSecureContext) vrButton.textContent = 'OPEN HTTPS LINK';
+    else if (!navigator.xr) vrButton.textContent = 'VR NOT AVAILABLE IN THIS BROWSER';
+    else navigator.xr.isSessionSupported('immersive-vr').then(ok => { if (!ok) vrButton.textContent = 'VR NOT SUPPORTED'; }).catch(() => {});
 
     // --- Resize handler ---
     window.addEventListener('resize', () => {
