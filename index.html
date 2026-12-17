@@ -351,6 +351,30 @@
     // Add a second inner cliff ring for more depth
     createCliffWall(22, 10, 32, new THREE.Vector3(0, 4, 0), 0.5);
 
+    // Solid collision proxies for the irregular open-cylinder cliff walls.
+    // Each short box follows the ring circumference, leaving the arena interior
+    // clear while preventing hands and the player body from passing through.
+    function addCliffCollisionRing(radius, centerY, height, segments, thickness) {
+      const material = new THREE.MeshBasicMaterial({ visible: false });
+      for (let i = 0; i < segments; i++) {
+        const a0 = (i / segments) * Math.PI * 2;
+        const a1 = ((i + 1) / segments) * Math.PI * 2;
+        const mid = (a0 + a1) * 0.5;
+        const arcLength = 2 * radius * Math.sin(Math.PI / segments);
+        const proxy = new THREE.Mesh(
+          new THREE.BoxGeometry(arcLength + 0.25, height, thickness),
+          material
+        );
+        proxy.position.set(Math.cos(mid) * radius, centerY, Math.sin(mid) * radius);
+        proxy.rotation.y = -mid;
+        proxy.visible = false;
+        scene.add(proxy);
+        collidableMeshes.push(proxy);
+      }
+    }
+    addCliffCollisionRing(22.8, 3, 8, 48, 1.5);
+    addCliffCollisionRing(28.0, 4, 10, 48, 1.5);
+
     // ============================================================
     // 2. DETAILED TREES (multi-segment branching with bark texture)
     // ============================================================
@@ -835,8 +859,8 @@
     controller1.add(hand1);
 
     const handStates = [
-      { controller: controller0, mesh: hand0, prevPos: new THREE.Vector3(), worldPos: new THREE.Vector3(), contact: false },
-      { controller: controller1, mesh: hand1, prevPos: new THREE.Vector3(), worldPos: new THREE.Vector3(), contact: false }
+      { controller: controller0, handSphere: hand0, prevWorldPos: new THREE.Vector3(), currentWorldPos: new THREE.Vector3(), contact: false },
+      { controller: controller1, handSphere: hand1, prevWorldPos: new THREE.Vector3(), currentWorldPos: new THREE.Vector3(), contact: false }
     ];
 
     let handTrackingReady = false;
@@ -868,10 +892,9 @@
       for (const mesh of collidableMeshes) {
         if (!mesh.geometry) continue;
 
-        // Compute world AABB
-        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-        const bbox = mesh.geometry.boundingBox.clone();
-        bbox.applyMatrix4(mesh.matrixWorld);
+        // Compute a fresh world-space AABB, including parent-group transforms.
+        mesh.updateWorldMatrix(true, false);
+        const bbox = new THREE.Box3().setFromObject(mesh);
 
         const closest = new THREE.Vector3(
           Math.max(bbox.min.x, Math.min(bbox.max.x, sphereWorldPos.x)),
@@ -916,60 +939,49 @@
     function updatePhysics(deltaTime) {
       if (!renderer.xr.isPresenting) return;
 
-      const dt = Math.min(deltaTime, 0.05);
+      const dt = Math.max(0.001, Math.min(deltaTime, 0.05));
 
-      // Gorilla-style locomotion: controller.position is the raw tracked
-      // position relative to the player rig. Never use world position here,
-      // because that includes our own rig movement and creates feedback jitter.
+      // Update all world matrices before sampling the tracked hand spheres.
+      // Crucially, the player rig is not moved until BOTH hand deltas are read.
+      scene.updateMatrixWorld(true);
+
       for (const hs of handStates) {
-        const trackedPos = hs.controller.position;
-        hs.worldPos.copy(trackedPos).add(playerRig.position);
+        const handSphere = hs.handSphere;
+        handSphere.getWorldPosition(hs.currentWorldPos);
 
         if (!handTrackingReady) {
-          hs.prevPos.copy(trackedPos);
+          hs.prevWorldPos.copy(hs.currentWorldPos);
           hs.contact = false;
-          hs.mesh.position.set(0, 0, 0);
           continue;
         }
 
-        const collision = checkSphereCollisions(hs.worldPos, CONFIG.handRadius);
+        const collision = checkSphereCollisions(hs.currentWorldPos, CONFIG.handRadius);
+        hs.contact = !!collision;
 
         if (collision) {
-          hs.contact = true;
+          // Gorilla Tag push: world-space hand movement pushes the player
+          // in the opposite direction. Do not use controller-local positions.
+          const handDelta = hs.currentWorldPos.clone().sub(hs.prevWorldPos);
+          velocity.addScaledVector(handDelta, -CONFIG.pushMultiplier / dt);
 
-          // Push the hand sphere out of the surface.
+          // Keep the visible hand sphere from sinking deeply into a surface.
           const invQuat = new THREE.Quaternion();
           hs.controller.getWorldQuaternion(invQuat);
           invQuat.invert();
           const localOffset = collision.normal.clone()
-            .multiplyScalar(collision.penetration * 0.9)
+            .multiplyScalar(collision.penetration)
             .applyQuaternion(invQuat);
-          if (localOffset.length() > CONFIG.handRadius) {
-            localOffset.setLength(CONFIG.handRadius);
-          }
-          hs.mesh.position.copy(localOffset);
-
-          // Apply a bounded push only when the hand moves INTO the surface.
-          // Limiting per-frame hand travel and push impulse prevents launch spikes.
-          const handDelta = trackedPos.clone().sub(hs.prevPos);
-          const handTravel = handDelta.length();
-          if (handTravel > 0.001 && handDelta.dot(collision.normal) < 0) {
-            if (handTravel > 0.08) handDelta.setLength(0.08);
-            const pushImpulse = handDelta.multiplyScalar(-CONFIG.pushMultiplier / Math.max(dt, 0.016));
-            const pushStrength = pushImpulse.length();
-            if (pushStrength > 3.2) pushImpulse.setLength(3.2);
-            velocity.add(pushImpulse);
-          }
-        } else {
-          hs.contact = false;
-          hs.mesh.position.set(0, 0, 0);
+          hs.handSphere.position.add(localOffset);
         }
 
-        hs.prevPos.copy(trackedPos);
+        // Save the actual world-space hand pose every frame, including frames
+        // without contact, so the next delta never accumulates stale movement.
+        handSphere.getWorldPosition(hs.currentWorldPos);
+        hs.prevWorldPos.copy(hs.currentWorldPos);
       }
       handTrackingReady = true;
 
-      // Gravity and damping.
+      // Gravity and damping are applied only after both hand deltas are done.
       velocity.y += CONFIG.gravity * dt;
       velocity.multiplyScalar(Math.pow(CONFIG.airDrag, dt * 60));
 
@@ -978,7 +990,7 @@
         velocity.multiplyScalar(CONFIG.maxVelocity / speed);
       }
 
-      // Move the player rig and resolve body collisions.
+      // Move the player rig only after all hand movement has been measured.
       const nextPos = playerRig.position.clone().addScaledVector(velocity, dt);
       const bodyCenter = new THREE.Vector3(nextPos.x, nextPos.y + CONFIG.bodyRadius, nextPos.z);
       const bodyCollision = checkSphereCollisions(bodyCenter, CONFIG.bodyRadius);
@@ -1022,7 +1034,7 @@
     // Secret room at y=-80, fully enclosed.
     const gvrRoom=new THREE.Group();gvrRoom.position.y=-80;scene.add(gvrRoom);
     const gvrWallMat=new THREE.MeshStandardMaterial({color:0x202b3a,roughness:.9});
-    function gvrWall(w,h,d,x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),gvrWallMat);m.position.set(x,y,z);gvrRoom.add(m);}
+    function gvrWall(w,h,d,x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),gvrWallMat);m.position.set(x,y,z);gvrRoom.add(m);collidableMeshes.push(m);}
     gvrWall(12,.3,12,0,-1,0);gvrWall(12,6,.3,0,2,-6);gvrWall(12,6,.3,0,2,6);gvrWall(.3,6,12,-6,2,0);gvrWall(.3,6,12,6,2,0);gvrWall(12,.3,12,0,5,0);
     const gvrLamp=new THREE.PointLight(0x9bbaff,2,18);gvrLamp.position.set(0,3,0);gvrRoom.add(gvrLamp);
     const gvrTitle=new THREE.Mesh(new THREE.PlaneGeometry(4,.55),new THREE.MeshBasicMaterial({map:gvrTexture('SECRET OWNER MOD PANEL')}));gvrTitle.position.set(0,4,-5.8);gvrRoom.add(gvrTitle);
