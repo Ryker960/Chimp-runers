@@ -804,6 +804,9 @@
     const playerRig = new THREE.Group();
     playerRig.position.set(0, 0, 3);
     scene.add(playerRig);
+    // The XR camera must move with the player rig for locomotion to be visible.
+    playerRig.add(camera);
+    camera.position.set(0, 1.6, 0);
 
     const bodyCollider = new THREE.Mesh(
       new THREE.SphereGeometry(CONFIG.bodyRadius, 8, 6),
@@ -816,8 +819,9 @@
     // --- WebXR Controllers ---
     const controller0 = renderer.xr.getController(0);
     const controller1 = renderer.xr.getController(1);
-    playerRig.add(controller0);
-    playerRig.add(controller1);
+    // Controller poses stay in world space; only the camera/player rig moves.
+    scene.add(controller0);
+    scene.add(controller1);
 
     const handMat = new THREE.MeshStandardMaterial({ color: 0x44aaff, emissive: 0x113355, roughness: 0.3 });
     const hand0 = new THREE.Mesh(new THREE.SphereGeometry(CONFIG.handRadius, 8, 6), handMat);
@@ -902,10 +906,7 @@
     let clock = new THREE.Clock();
 
     function updatePhysics(deltaTime) {
-      if (!renderer.xr.isPresenting) {
-        camera.position.copy(playerRig.position).add(new THREE.Vector3(0, 1.6, 0));
-        return;
-      }
+      if (!renderer.xr.isPresenting) return;
 
       const dt = Math.min(deltaTime, 0.05);
 
@@ -1093,8 +1094,8 @@
     });
 
     // Desktop preview camera
-    camera.position.set(0, 1.6, 8);
-    camera.lookAt(0, 1.5, 0);
+    camera.position.set(0, 1.6, 0);
+    camera.lookAt(0, 1.5, -1);
 
     console.log('Forest map with PeerJS multiplayer loaded.');
   </script>
