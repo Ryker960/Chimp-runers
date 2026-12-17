@@ -820,10 +820,11 @@
     // --- WebXR Controllers ---
     const controller0 = renderer.xr.getController(0);
     const controller1 = renderer.xr.getController(1);
-    // Parent tracked controllers to the player rig. Their local positions
-    // remain the raw WebXR tracking poses; the rig supplies player translation.
-    playerRig.add(controller0);
-    playerRig.add(controller1);
+    // Keep WebXR controller poses in the scene's tracking space.
+    // Parenting them to playerRig makes their local positions change when
+    // the rig moves, feeding player motion back into the hand-push calculation.
+    scene.add(controller0);
+    scene.add(controller1);
 
     const handMat = new THREE.MeshStandardMaterial({ color: 0x44aaff, emissive: 0x113355, roughness: 0.3 });
     const hand0 = new THREE.Mesh(new THREE.SphereGeometry(CONFIG.handRadius, 8, 6), handMat);
