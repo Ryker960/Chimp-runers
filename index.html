@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>\n  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<head>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
   <title>Gorilla Tag – Procedural Forest Map</title>
@@ -1009,7 +1010,8 @@
     gvrWall(12,.3,12,0,-1,0);gvrWall(12,6,.3,0,2,-6);gvrWall(12,6,.3,0,2,6);gvrWall(.3,6,12,-6,2,0);gvrWall(.3,6,12,6,2,0);gvrWall(12,.3,12,0,5,0);
     const gvrLamp=new THREE.PointLight(0x9bbaff,2,18);gvrLamp.position.set(0,3,0);gvrRoom.add(gvrLamp);
     const gvrTitle=new THREE.Mesh(new THREE.PlaneGeometry(4,.55),new THREE.MeshBasicMaterial({map:gvrTexture('SECRET OWNER MOD PANEL')}));gvrTitle.position.set(0,4,-5.8);gvrRoom.add(gvrTitle);
-    const gvrBadgeTouch=[];\n    ['owner','moderator','trial','creator'].forEach((k,i)=>{const x=(i-1.5)*2.3;const p=new THREE.Mesh(new THREE.CylinderGeometry(.58,.7,.8,8),new THREE.MeshStandardMaterial({color:gvrBadge[k][1],metalness:.35}));p.position.set(x,-.4,-2);gvrRoom.add(p);const t=new THREE.Mesh(new THREE.PlaneGeometry(1.5,.3),new THREE.MeshBasicMaterial({map:gvrTexture(gvrBadge[k][0])}));t.position.set(x,.12,-2);gvrRoom.add(t);const touch=new THREE.Mesh(new THREE.CylinderGeometry(.72,.72,.25,10),new THREE.MeshBasicMaterial({visible:false}));touch.position.set(x,.1,-2);gvrRoom.add(touch);touch.userData.badge=k;gvrBadgeTouch.push(touch);});
+    const gvrBadgeTouch=[];
+    ['owner','moderator','trial','creator'].forEach((k,i)=>{const x=(i-1.5)*2.3;const p=new THREE.Mesh(new THREE.CylinderGeometry(.58,.7,.8,8),new THREE.MeshStandardMaterial({color:gvrBadge[k][1],metalness:.35}));p.position.set(x,-.4,-2);gvrRoom.add(p);const t=new THREE.Mesh(new THREE.PlaneGeometry(1.5,.3),new THREE.MeshBasicMaterial({map:gvrTexture(gvrBadge[k][0])}));t.position.set(x,.12,-2);gvrRoom.add(t);const touch=new THREE.Mesh(new THREE.CylinderGeometry(.72,.72,.25,10),new THREE.MeshBasicMaterial({visible:false}));touch.position.set(x,.1,-2);gvrRoom.add(touch);touch.userData.badge=k;gvrBadgeTouch.push(touch);});
     function gvrUnlock(k){if(k==='owner'){gvrMessage('Owner badge is reserved for the game owner.');return;}const n=Number(gvrId);const code=k==='trial'?(n*7+13)%10000:k==='moderator'?(n*9+21)%10000:(n*11+5)%10000;const v=prompt('Enter 4-digit '+gvrBadge[k][0]+' code');if(v===String(code).padStart(4,'0')){if(!GVR.badges.includes(k))GVR.badges.push(k);localStorage.setItem('gvrBadges',JSON.stringify(GVR.badges));gvrDrawBadges();gvrMessage(gvrBadge[k][0]+' unlocked');}else gvrMessage('Incorrect badge code');}
     const gvrBadgeTouch=[];
     gvrButton(gvrRoom,'EXIT MAP',[0,.45,4],()=>{playerRig.position.set(0,2,0);velocity.set(0,0,0);},0x287b4b);
@@ -1058,7 +1060,8 @@
     function gvrFly(dt){if(!GVR.mods.fly||!renderer.xr.isPresenting)return;const s=renderer.xr.getSession(),src=s?.inputSources.find(v=>v.handedness==='right');if(src?.gamepad?.buttons?.[0]?.pressed){const d=new THREE.Vector3(0,0,-1).applyQuaternion(controller1.getWorldQuaternion(new THREE.Quaternion()));velocity.add(d.multiplyScalar(22*dt));}}
     function gvrHammerHits(){if(!GVR.hammer)return;const hand=controller1.getWorldPosition(new THREE.Vector3());GVR.peers.forEach((p,id)=>{if(p.cool>0||!p.state)return;if(hand.distanceTo(p.head.position)<.48){p.cool=1.2;gvrModerate(GVR.hammer,id,p.state.playerId);}});}
     gvrMessage('Player ID: '+gvrId+' · Room code: MONK');
-\n    // --- Animation Loop ---
+
+    // --- Animation Loop ---
     function animate() {
       const deltaTime = clock.getDelta();
       updatePhysics(deltaTime);
